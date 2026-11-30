@@ -1,76 +1,74 @@
-import type { NudgeAPI, PokePayload } from "./types";
-import { waitForBridge, stopImmediate } from "./utils";
-import { resolvePokeTarget, sendPoke } from "./poke";
-import { log } from "../shared/log";
+import type { NudgeAPI } from "../preload";
+import type { PokeRequest } from "../shared/types";
+import { log } from "../shared/utils";
+import { resolvePokeTarget } from "./poke";
 
-export async function initDoubleClickPoke() {
-  let enabled = false;
-  let api: NudgeAPI;
-  let pending: {
-    time: number;
-    x: number;
-    y: number;
-    target: Element;
-    payload: PokePayload;
-  } | null = null;
+const stop = (ev: Event) => {
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+};
+
+export async function initDoubleClickPoke(api: NudgeAPI) {
+  let { enabled } = (await api.getConfig()).doubleClickPoke;
+  api.onConfigChange((config) => {
+    enabled = config.doubleClickPoke.enabled;
+  });
+
+  let pending:
+    { time: number; x: number; y: number; avatar: Element } | undefined;
   let suppressUntil = 0;
-  try {
-    api = await waitForBridge();
-    const c = await api.getConfig();
-    enabled = c?.doubleClickPoke?.enabled === true;
-    api.onConfigChange((c) => {
-      enabled = c?.doubleClickPoke?.enabled === true;
-    });
-  } catch (e) {
-    log("double-click init failed", e);
-    return;
-  }
+  const swallow = (ev: Event) => {
+    stop(ev);
+    suppressUntil = performance.now() + 650;
+    pending = undefined;
+  };
+  const poke = (
+    avatar: Element,
+    { chatType, peerUid, targetUin }: PokeRequest,
+  ) =>
+    api
+      .sendNudge(chatType, peerUid, targetUin)
+      .then((result) => {
+        if (result?.result !== 0) return log("poke rejected:", result);
+        avatar.animate(
+          {
+            transform: [
+              "none",
+              "translateX(-5px) rotate(-5deg)",
+              "translateX(5px) rotate(4deg)",
+              "translateX(-4px) rotate(-3deg)",
+              "translateX(4px) rotate(3deg)",
+              "translateX(-2px) rotate(-2deg)",
+              "translateX(2px) rotate(1deg)",
+              "none",
+            ],
+            offset: [0, 0.14, 0.28, 0.42, 0.58, 0.72, 0.86, 1],
+            easing: "cubic-bezier(.36,.07,.19,.97)",
+          },
+          460,
+        );
+      })
+      .catch((e) => log("poke failed:", e));
 
   document.addEventListener(
     "pointerdown",
     (ev) => {
-      if (!enabled || ev.button !== 0) {
-        pending = null;
-        return;
-      }
-      const target = resolvePokeTarget(ev);
-      if (target === null) {
-        pending = null;
-        return;
-      }
-      if (target === "suppress") {
-        stopImmediate(ev);
-        suppressUntil = performance.now() + 650;
-        pending = null;
-        return;
-      }
-      const { avatar, payload } = target;
-      const now = performance.now();
       const prev = pending;
+      pending = undefined;
+      if (!enabled || ev.button !== 0) return;
+      const target = resolvePokeTarget(ev);
+      if (!target) return;
+      swallow(ev);
+      if (target === "suppress") return;
+      const { avatar, payload } = target;
+      const time = performance.now();
       if (
-        prev &&
-        prev.target === avatar &&
-        now - prev.time <= 480 &&
+        prev?.avatar === avatar &&
+        time - prev.time <= 480 &&
         Math.hypot(ev.clientX - prev.x, ev.clientY - prev.y) <= 20
-      ) {
-        stopImmediate(ev);
-        suppressUntil = performance.now() + 650;
-        pending = null;
-        sendPoke(prev.payload, avatar, api);
-        return;
-      }
-      stopImmediate(ev);
-      suppressUntil = performance.now() + 650;
-      pending = {
-        time: now,
-        x: ev.clientX,
-        y: ev.clientY,
-        target: avatar,
-        payload,
-      };
-      setTimeout(() => {
-        if (pending?.time === now) pending = null;
-      }, 500);
+      )
+        return void poke(avatar, payload);
+      pending = { time, x: ev.clientX, y: ev.clientY, avatar };
     },
     true,
   );
@@ -78,7 +76,7 @@ export async function initDoubleClickPoke() {
   document.addEventListener(
     "click",
     (ev) => {
-      if (performance.now() <= suppressUntil) stopImmediate(ev);
+      if (performance.now() <= suppressUntil) stop(ev);
     },
     true,
   );
@@ -87,17 +85,11 @@ export async function initDoubleClickPoke() {
     "dblclick",
     (ev) => {
       if (!enabled || ev.button !== 0) return;
-      if (performance.now() <= suppressUntil) {
-        stopImmediate(ev);
-        return;
-      }
+      if (performance.now() <= suppressUntil) return stop(ev);
       const target = resolvePokeTarget(ev);
-      if (target === null) return;
-      stopImmediate(ev);
-      suppressUntil = performance.now() + 650;
-      pending = null;
-      if (target === "suppress") return;
-      sendPoke(target.payload, target.avatar, api);
+      if (!target) return;
+      swallow(ev);
+      if (target !== "suppress") void poke(target.avatar, target.payload);
     },
     true,
   );

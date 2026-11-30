@@ -1,13 +1,19 @@
-import { renderSettings } from "./settings";
+import type { NudgeAPI } from "../preload";
+import { log } from "../shared/utils";
 import { initDoubleClickPoke } from "./double-click";
+import { renderSettings } from "./settings";
 
-const style = document.createElement("style");
-style.textContent = `
-.nudge-input{width:120px;padding:4px 8px;border:1px solid var(--border_dark);border-radius:4px;background:transparent;color:var(--text_primary);font-size:13px}
-.nudge-list-input{width:180px}
-.nudge-shake{animation:nudge-shake .46s cubic-bezier(.36,.07,.19,.97)}
-@keyframes nudge-shake{0%{transform:translateX(0)rotate(0deg)}14%{transform:translateX(-5px)rotate(-5deg)}28%{transform:translateX(5px)rotate(4deg)}42%{transform:translateX(-4px)rotate(-3deg)}58%{transform:translateX(4px)rotate(3deg)}72%{transform:translateX(-2px)rotate(-2deg)}86%{transform:translateX(2px)rotate(1deg)}100%{transform:translateX(0)rotate(0deg)}}`;
-document.head.appendChild(style);
+const api = new Promise<NudgeAPI>((resolve, reject) => {
+  let tries = 0;
+  const poll = () => {
+    if (window.nudgeDebug) resolve(window.nudgeDebug);
+    else if (++tries > 50) reject(new Error("nudgeDebug bridge not available"));
+    else setTimeout(poll, 200);
+  };
+  poll();
+});
 
-RendererEvents.onSettingsWindowCreated(renderSettings);
-void initDoubleClickPoke();
+RendererEvents.onSettingsWindowCreated(() =>
+  api.then(renderSettings).catch((e) => log("settings failed:", e)),
+);
+api.then(initDoubleClickPoke).catch((e) => log("double-click poke failed:", e));
