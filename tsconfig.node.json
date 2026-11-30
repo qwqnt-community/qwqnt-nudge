@@ -3,13 +3,12 @@
   "include": [
     "src/main/**/*",
     "src/shared/**/*",
-    "src/global.d.ts",
+    "vite.config.mts",
     "node_modules/qwqnt-ipc-interceptor/src/types/proxyIpcMessage.ts",
     "node_modules/@qwqnt-community/hako-types/types/hako/main.d.ts"
   ],
   "compilerOptions": {
     "composite": true,
-    "types": ["@qwqnt/types/main"],
-    "moduleResolution": "bundler"
+    "types": ["@qwqnt/types/main"]
   }
 }
